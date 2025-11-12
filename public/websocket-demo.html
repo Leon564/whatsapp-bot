@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kurisu WhatsApp Bot - Monitor de Sesiones</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.5.3/qrcode.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .status-badge {
+            padding: 5px 10px;
+            border-radius: 20px;
+            color: white;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .connected { background-color: #28a745; }
+        .connecting { background-color: #ffc107; color: #333; }
+        .disconnected { background-color: #dc3545; }
+        .error { background-color: #dc3545; }
+        .qr-ready { background-color: #17a2b8; }
+        .session-card {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 15px;
+            margin: 10px 0;
+            background: #f8f9fa;
+        }
+        .session-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+        }
+        .qr-container {
+            text-align: center;
+            margin: 20px 0;
+            padding: 20px;
+            background: white;
+            border: 2px dashed #007bff;
+            border-radius: 10px;
+        }
+        .metrics {
+            display: flex;
+            justify-content: space-between;
+            margin: 10px 0;
+        }
+        .metric {
+            text-align: center;
+            flex: 1;
+        }
+        .metric-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #007bff;
+        }
+        .metric-label {
+            font-size: 12px;
+            color: #666;
+        }
+        .controls {
+            margin: 20px 0;
+            text-align: center;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .log {
+            background: #f8f9fa;
+            border: 1px solid #ddd;
+            padding: 10px;
+            height: 200px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+            margin-top: 20px;
+        }
+        #connectionStatus {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            padding: 10px;
+            border-radius: 5px;
+            color: white;
+            font-weight: bold;
+        }
+        .online { background-color: #28a745; }
+        .offline { background-color: #dc3545; }
+    </style>
+</head>
+<body>
+    <div id="connectionStatus" class="offline">Desconectado</div>
+    
+    <div class="container">
+        <div class="header">
+            <h1>🤖 Kurisu WhatsApp Bot</h1>
+            <h2>Monitor de Sesiones en Tiempo Real</h2>
+        </div>
+
+        <div class="controls">
+            <button onclick="createNewSession()">Crear Nueva Sesión</button>
+            <button onclick="refreshSessions()">Actualizar</button>
+            <button onclick="clearLog()">Limpiar Log</button>
+        </div>
+
+        <div id="qrContainer" class="qr-container" style="display: none;">
+            <h3>Escanea el código QR con WhatsApp</h3>
+            <div id="qrcode"></div>
+            <p>Abre WhatsApp > Menú (⋮) > Dispositivos vinculados > Vincular dispositivo</p>
+        </div>
+
+        <div class="metrics">
+            <div class="metric">
+                <div class="metric-value" id="totalSessions">0</div>
+                <div class="metric-label">Total Sesiones</div>
+            </div>
+            <div class="metric">
+                <div class="metric-value" id="connectedSessions">0</div>
+                <div class="metric-label">Conectadas</div>
+            </div>
+            <div class="metric">
+                <div class="metric-value" id="totalMessages">0</div>
+                <div class="metric-label">Mensajes Totales</div>
+            </div>
+        </div>
+
+        <h3>Sesiones Activas</h3>
+        <div id="sessionsContainer" class="session-grid">
+            <!-- Las sesiones se cargarán aquí dinámicamente -->
+        </div>
+
+        <h3>Log de Eventos</h3>
+        <div id="log" class="log"></div>
+    </div>
+
+    <script>
+        class WhatsAppMonitor {
+            constructor() {
+                this.socket = null;
+                this.sessions = new Map();
+                this.connect();
+            }
+
+            connect() {
+                this.log('Conectando a WebSocket...');
+                this.socket = io('ws://localhost:3000/whatsapp');
+
+                this.socket.on('connect', () => {
+                    this.log('✅ Conectado al servidor WebSocket');
+                    this.updateConnectionStatus(true);
+                    this.socket.emit('get-all-sessions');
+                });
+
+                this.socket.on('disconnect', () => {
+                    this.log('❌ Desconectado del servidor WebSocket');
+                    this.updateConnectionStatus(false);
+                });
+
+                this.socket.on('session-status-change', (data) => {
+                    this.handleSessionStatusChange(data);
+                });
+
+                this.socket.on('all-sessions-status', (sessionsArray) => {
+                    this.log(`📋 Recibido estado de ${sessionsArray.length} sesiones`);
+                    this.updateAllSessions(sessionsArray);
+                });
+
+                this.socket.on('sessions-metrics', (metrics) => {
+                    this.updateMetrics(metrics);
+                });
+            }
+
+            updateConnectionStatus(online) {
+                const status = document.getElementById('connectionStatus');
+                status.className = online ? 'online' : 'offline';
+                status.textContent = online ? 'Conectado' : 'Desconectado';
+            }
+
+            handleSessionStatusChange(data) {
+                this.log(`🔄 Sesión ${data.sessionId}: ${data.status}`);
+                
+                switch (data.status) {
+                    case 'qr-ready':
+                        this.showQRCode(data.qrCode);
+                        this.log(`📱 QR generado para ${data.sessionId}`);
+                        break;
+                    case 'connected':
+                        this.hideQRCode();
+                        this.log(`🟢 Sesión ${data.sessionId} conectada (${data.phoneNumber})`);
+                        break;
+                    case 'disconnected':
+                        this.hideQRCode();
+                        this.log(`🔴 Sesión ${data.sessionId} desconectada`);
+                        break;
+                    case 'error':
+                        this.hideQRCode();
+                        this.log(`⚠️ Error en ${data.sessionId}: ${data.error}`);
+                        break;
+                    case 'connecting':
+                        this.log(`🔄 Sesión ${data.sessionId} conectando...`);
+                        break;
+                }
+
+                this.sessions.set(data.sessionId, data);
+                this.renderSessions();
+            }
+
+            showQRCode(qrData) {
+                const container = document.getElementById('qrContainer');
+                const qrElement = document.getElementById('qrcode');
+                qrElement.innerHTML = '';
+                
+                QRCode.toCanvas(qrElement, qrData, { width: 256 }, (error) => {
+                    if (error) {
+                        console.error('Error generando QR:', error);
+                        qrElement.innerHTML = `<p>Error generando QR: ${error}</p>`;
+                    }
+                });
+                
+                container.style.display = 'block';
+            }
+
+            hideQRCode() {
+                document.getElementById('qrContainer').style.display = 'none';
+            }
+
+            updateAllSessions(sessionsArray) {
+                this.sessions.clear();
+                sessionsArray.forEach(session => {
+                    this.sessions.set(session.sessionId, session);
+                });
+                this.renderSessions();
+            }
+
+            updateMetrics(metrics) {
+                let totalConnected = 0;
+                let totalMessages = 0;
+
+                metrics.forEach(session => {
+                    if (session.status === 'connected') totalConnected++;
+                    totalMessages += session.messageCount || 0;
+                    this.sessions.set(session.sessionId, session);
+                });
+
+                document.getElementById('totalSessions').textContent = metrics.length;
+                document.getElementById('connectedSessions').textContent = totalConnected;
+                document.getElementById('totalMessages').textContent = totalMessages;
+
+                this.renderSessions();
+            }
+
+            renderSessions() {
+                const container = document.getElementById('sessionsContainer');
+                container.innerHTML = '';
+
+                if (this.sessions.size === 0) {
+                    container.innerHTML = '<p>No hay sesiones activas. Crea una nueva sesión para comenzar.</p>';
+                    return;
+                }
+
+                this.sessions.forEach((session, sessionId) => {
+                    const card = this.createSessionCard(session);
+                    container.appendChild(card);
+                });
+            }
+
+            createSessionCard(session) {
+                const card = document.createElement('div');
+                card.className = 'session-card';
+
+                const statusClass = session.status || 'disconnected';
+                const connectionTime = this.formatDuration(session.connectionDuration || 0);
+                const lastActivity = new Date(session.lastActivity).toLocaleString();
+
+                card.innerHTML = `
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                        <h4>${session.sessionId}</h4>
+                        <span class="status-badge ${statusClass}">${session.status || 'unknown'}</span>
+                    </div>
+                    
+                    ${session.phoneNumber ? `<p><strong>📞 Teléfono:</strong> ${session.phoneNumber}</p>` : ''}
+                    
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0;">
+                        <div>
+                            <small>Tiempo Conectado</small>
+                            <div style="font-weight: bold;">${connectionTime}</div>
+                        </div>
+                        <div>
+                            <small>Mensajes</small>
+                            <div style="font-weight: bold;">${session.messageCount || 0}</div>
+                        </div>
+                    </div>
+                    
+                    <p><small><strong>Última actividad:</strong> ${lastActivity}</small></p>
+                    
+                    <div style="margin-top: 10px;">
+                        <button onclick="monitor.subscribeToSession('${session.sessionId}')" style="font-size: 12px; padding: 5px 10px;">
+                            Suscribirse
+                        </button>
+                        <button onclick="monitor.deleteSession('${session.sessionId}')" style="font-size: 12px; padding: 5px 10px; background: #dc3545;">
+                            Eliminar
+                        </button>
+                    </div>
+                `;
+
+                return card;
+            }
+
+            formatDuration(seconds) {
+                if (seconds < 60) return `${seconds}s`;
+                if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+                const hours = Math.floor(seconds / 3600);
+                const minutes = Math.floor((seconds % 3600) / 60);
+                return `${hours}h ${minutes}m`;
+            }
+
+            subscribeToSession(sessionId) {
+                this.socket.emit('subscribe-session', { sessionId });
+                this.log(`🔔 Suscrito a sesión ${sessionId}`);
+            }
+
+            log(message) {
+                const logElement = document.getElementById('log');
+                const timestamp = new Date().toLocaleTimeString();
+                logElement.innerHTML += `<div>[${timestamp}] ${message}</div>`;
+                logElement.scrollTop = logElement.scrollHeight;
+            }
+
+            async deleteSession(sessionId) {
+                if (!confirm(`¿Estás seguro de que quieres eliminar la sesión ${sessionId}?`)) return;
+
+                try {
+                    const response = await fetch(`/sessions/${sessionId}/auth`, {
+                        method: 'DELETE'
+                    });
+
+                    if (response.ok) {
+                        this.log(`🗑️ Sesión ${sessionId} eliminada`);
+                        this.sessions.delete(sessionId);
+                        this.renderSessions();
+                    } else {
+                        this.log(`❌ Error eliminando sesión ${sessionId}`);
+                    }
+                } catch (error) {
+                    this.log(`❌ Error: ${error.message}`);
+                }
+            }
+        }
+
+        // Funciones globales
+        const monitor = new WhatsAppMonitor();
+
+        async function createNewSession() {
+            const sessionId = `session_${Date.now()}`;
+            
+            try {
+                monitor.log(`🚀 Creando nueva sesión: ${sessionId}`);
+                
+                const response = await fetch('/sessions', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ sessionId })
+                });
+
+                if (response.ok) {
+                    const result = await response.json();
+                    monitor.log(`✅ Sesión ${sessionId} creada exitosamente`);
+                } else {
+                    const error = await response.text();
+                    monitor.log(`❌ Error creando sesión: ${error}`);
+                }
+            } catch (error) {
+                monitor.log(`❌ Error: ${error.message}`);
+            }
+        }
+
+        function refreshSessions() {
+            monitor.socket.emit('get-all-sessions');
+            monitor.log('🔄 Actualizando sesiones...');
+        }
+
+        function clearLog() {
+            document.getElementById('log').innerHTML = '';
+        }
+
+        // Actualizar cada 30 segundos como respaldo
+        setInterval(() => {
+            if (monitor.socket && monitor.socket.connected) {
+                monitor.socket.emit('get-all-sessions');
+            }
+        }, 30000);
+    </script>
+</body>
+</html>

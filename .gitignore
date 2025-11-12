@@ -1,0 +1,85 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage directory used by tools like istanbul
+coverage/
+*.lcov
+
+# nyc test coverage
+.nyc_output
+
+# Compiled output
+dist/
+build/
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Operating System
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+logs
+*.log
+
+# WhatsApp auth sessions (contains sensitive data)
+auth_sessions/
+*.session
+
+# MongoDB
+mongo-data/
+
+# Temporary files
+*.tmp
+*.temp
+
+# Build artifacts
+*.tgz
+*.tar.gz
+
+# Runtime
+.next/
+.nuxt/
+.output/
+.vite/
+
+# Testing
+.jest/
+coverage/
+
+# Cache
+.cache/
+.parcel-cache/
+
+# Lock files (keep only one)
+package-lock.json
+# yarn.lock
+
+#debug files
+test.webp
+test2.webp
